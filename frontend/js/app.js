@@ -101,7 +101,10 @@ createApp({
     const units = ref([]);
     const participantRows = ref([]);
     const auditRows = ref([]);
+    const auditFilter = ref("");
     const stubErr = ref("");
+    const topology = ref(null);
+    const topoForm = ref({ topology_version: "", ttl_seconds: 900 });
     const bidForm = ref({
       unit_code: "U-GAS-04",
       segment_no: 2,
@@ -112,6 +115,12 @@ createApp({
 
     const canDispatch = computed(() => role.value === "dispatcher");
     const canTrade = computed(() => role.value === "trader" || role.value === "dispatcher");
+    const topologyFormalAllowed = computed(
+      () => !!(topology.value && topology.value.formal_clearing_allowed)
+    );
+    const topologyStaleReason = computed(
+      () => (topology.value && topology.value.stale_reason) || "拓扑空桩过期，禁止正式出清"
+    );
 
     const boardKpis = computed(() => {
       if (!board.value) return [];
@@ -121,6 +130,14 @@ createApp({
         { label: "边际电价", value: snap ? snap.marginal_price : "—" },
         { label: "出清量 MWh", value: snap ? snap.total_cleared_mwh : "—" },
         { label: "快照状态", value: snap ? snap.snapshot_status : "无" },
+        {
+          label: "拓扑空桩",
+          value: topology.value
+            ? (topology.value.is_stale ? "过期" : "新鲜") +
+              " · " +
+              (topology.value.topology_version || "缺失")
+            : "未读",
+        },
         { label: "正式结算", value: board.value.formal_settlement_mwh + " MWh" },
         { label: "阻塞锁", value: board.value.congestion_locked ? "已锁定" : "未锁定" },
       ];
@@ -164,6 +181,14 @@ createApp({
     const draftCount = computed(
       () => filteredLedger.value.filter((r) => r.entry_kind === "draft").length
     );
+    const filteredAudit = computed(() =>
+      auditFilter.value
+        ? auditRows.value.filter((a) => a.action === auditFilter.value)
+        : auditRows.value
+    );
+    function isAuditFailure(action) {
+      return typeof action === "string" && (action.indexOf("失败") >= 0 || action.indexOf("过期") >= 0);
+    }
     const totalEnergy = computed(() =>
       filteredLedger.value
         .filter((r) => r.entry_kind === "formal")
@@ -224,12 +249,19 @@ createApp({
         loadParticipants(),
         loadAudits(),
         loadRuns(),
+        loadTopology(),
       ]);
     }
 
     async function loadPeriodBoard() {
       if (!selectedPeriod.value) return;
       board.value = await api.dashboard(selectedPeriod.value);
+      if (board.value && board.value.topology) {
+        topology.value = board.value.topology;
+      }
+    }
+    async function loadTopology() {
+      topology.value = await api.topologyStatus();
     }
     async function loadRuns() {
       clearingRuns.value = (await api.runs()).items;
@@ -270,8 +302,16 @@ createApp({
       }
     }
     async function doFormalRun() {
+      if (!topologyFormalAllowed.value) {
+        flashErr(new Error(topologyStaleReason.value));
+        return;
+      }
       try {
-        await api.runClearing({ period_id: selectedPeriod.value, run_mode: "formal" });
+        await api.runClearing({
+          period_id: selectedPeriod.value,
+          run_mode: "formal",
+          topology_version: topology.value ? topology.value.topology_version : null,
+        });
         flashOk("正式出清完成");
         await refreshAll();
       } catch (e) {
@@ -280,7 +320,11 @@ createApp({
     }
     async function doTrialRun() {
       try {
-        await api.runClearing({ period_id: selectedPeriod.value, run_mode: "trial" });
+        await api.runClearing({
+          period_id: selectedPeriod.value,
+          run_mode: "trial",
+          topology_version: topology.value ? topology.value.topology_version : null,
+        });
         flashOk("试算出清完成（不落正式封存链）");
         await refreshAll();
       } catch (e) {
@@ -353,6 +397,25 @@ createApp({
         flashErr(e);
       }
     }
+    async function doRefreshTopo() {
+      try {
+        const version =
+          topoForm.value.topology_version ||
+          "topo-" + new Date().toISOString().replace(/[-:.TZ]/g, "").slice(0, 14);
+        const res = await api.refreshTopology({
+          topology_version: version,
+          ttl_seconds: topoForm.value.ttl_seconds || 900,
+          note: "看板手动刷新",
+        });
+        topology.value = res;
+        topoForm.value.topology_version = "";
+        flashOk("拓扑空桩已刷新至 " + res.topology_version);
+        await loadPeriodBoard();
+        await loadAudits();
+      } catch (e) {
+        flashErr(e);
+      }
+    }
     async function tryScada() {
       stubErr.value = "";
       try {
@@ -406,13 +469,22 @@ createApp({
       units,
       participantRows,
       auditRows,
+      auditFilter,
+      filteredAudit,
+      isAuditFailure,
       stubErr,
+      topology,
+      topoForm,
+      topologyFormalAllowed,
+      topologyStaleReason,
       canDispatch,
       canTrade,
       login,
       logout,
       loadPeriodBoard,
       loadBids,
+      loadTopology,
+      doRefreshTopo,
       doCloseGate,
       doFormalRun,
       doTrialRun,

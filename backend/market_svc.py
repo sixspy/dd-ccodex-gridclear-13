@@ -5,7 +5,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from auth import AuthHeader, require_trader_or_dispatcher, require_user
-from db import connect, now_iso, write_audit
+from db import connect, now_iso, topology_freshness, write_audit
 
 router = APIRouter(tags=["market"])
 
@@ -146,10 +146,13 @@ def period_dashboard(period_id: int, authorization: AuthHeader):
                WHERE period_id=? AND entry_kind='formal'""",
             (period_id,),
         ).fetchone()["s"]
+    with connect() as conn:
+        topology = topology_freshness(conn, "cim_topology_bridge")
     return {
         "period": dict(per),
         "gate_state": gate["state"] if gate else "open",
         "congestion_locked": bool(lock and lock["locked"]),
         "latest_snapshot": dict(snap) if snap else None,
         "formal_settlement_mwh": formal_sum,
+        "topology": topology,
     }

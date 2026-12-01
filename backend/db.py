@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 from pathlib import Path
 from typing import Any
@@ -10,7 +11,7 @@ from models import PRODUCT, SKELETON, STUB_MODULES, TABLES
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "data"
-DB_PATH = DATA / "gridclear.db"
+DB_PATH = Path(os.environ.get("GRIDCLEAR_DB") or (DATA / "gridclear.db"))
 FIXTURES = ROOT / "fixtures"
 FRONTEND = ROOT / "frontend"
 
@@ -178,6 +179,19 @@ CREATE TABLE IF NOT EXISTS imbalance_assessments(
   created_at TEXT NOT NULL,
   created_by TEXT NOT NULL,
   FOREIGN KEY(period_id) REFERENCES delivery_periods(id)
+);
+
+CREATE TABLE IF NOT EXISTS stub_readings(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  module TEXT NOT NULL,
+  reading_key TEXT NOT NULL,
+  topology_version TEXT NOT NULL,
+  stub_status TEXT NOT NULL,
+  synced_at TEXT NOT NULL,
+  ttl_seconds INTEGER NOT NULL,
+  payload_json TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  UNIQUE(module, reading_key)
 );
 
 CREATE TABLE IF NOT EXISTS audit_logs(
@@ -385,14 +399,131 @@ def seed_gate_rows(conn: sqlite3.Connection) -> None:
         )
 
 
+def now_ts() -> str:
+    from datetime import datetime, timezone
+
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+def seed_stub_readings(conn: sqlite3.Connection) -> None:
+    """种子拓扑空桩读数；已存在则不覆盖，便于空桩刷新留痕。"""
+    conn.execute(
+        """INSERT OR IGNORE INTO stub_readings(module,reading_key,topology_version,
+           stub_status,synced_at,ttl_seconds,payload_json,created_at)
+           VALUES (?,?,?,?,?,?,?,?)""",
+        (
+            "cim_topology_bridge",
+            "grid_topology",
+            "topo-seed-bootstrap",
+            "synced",
+            now_ts(),
+            900,
+            json.dumps(
+                {
+                    "source": "CIM 拓扑桥接空桩",
+                    "nodes": 12,
+                    "note": "种子读数，供出清演算版本戳比对",
+                },
+                ensure_ascii=False,
+            ),
+            now_iso(),
+        ),
+    )
+
+
+def latest_stub_reading(conn: sqlite3.Connection, module: str) -> sqlite3.Row | None:
+    return conn.execute(
+        """SELECT * FROM stub_readings WHERE module=?
+           ORDER BY id DESC LIMIT 1""",
+        (module,),
+    ).fetchone()
+
+
+def _ensure_columns(conn: sqlite3.Connection) -> None:
+    """旧库补列：出清结果须能与空桩版本同窗断言。"""
+    cols = {
+        r["name"]
+        for r in conn.execute("PRAGMA table_info(clearing_runs)").fetchall()
+    }
+    additions = {
+        "topology_version": "TEXT",
+        "topology_reading_id": "INTEGER",
+        "topology_synced_at": "TEXT",
+        "topology_input_stale": "INTEGER NOT NULL DEFAULT 0",
+    }
+    for name, ddl in additions.items():
+        if name not in cols:
+            conn.execute(f"ALTER TABLE clearing_runs ADD COLUMN {name} {ddl}")
+
+
+def _parse_iso(value: str | None):
+    from datetime import datetime, timezone
+
+    if not value:
+        return None
+    try:
+        dt = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt
+
+
+def topology_freshness(conn: sqlite3.Connection, module: str = "cim_topology_bridge"):
+    """返回最新拓扑空桩读数与新鲜度；无读数视为过期。"""
+    from datetime import datetime, timezone
+
+    row = latest_stub_reading(conn, module)
+    if not row:
+        return {
+            "module": module,
+            "topology_version": None,
+            "stub_status": "missing",
+            "synced_at": None,
+            "ttl_seconds": 0,
+            "age_seconds": None,
+            "is_stale": True,
+            "stale_reason": "无拓扑空桩读数",
+            "formal_clearing_allowed": False,
+            "reading_id": None,
+        }
+    synced = _parse_iso(row["synced_at"])
+    now = datetime.now(timezone.utc)
+    age = None if synced is None else max(0.0, (now - synced).total_seconds())
+    ttl = int(row["ttl_seconds"] or 0)
+    reasons: list[str] = []
+    if row["stub_status"] != "synced":
+        reasons.append(f"空桩状态为 {row['stub_status']}")
+    if synced is None:
+        reasons.append("同步时刻无法解析")
+    elif age is not None and age > ttl:
+        reasons.append(f"读数已过期 {round(age)}s > ttl {ttl}s")
+    stale = bool(reasons)
+    return {
+        "module": module,
+        "topology_version": row["topology_version"],
+        "stub_status": row["stub_status"],
+        "synced_at": row["synced_at"],
+        "ttl_seconds": ttl,
+        "age_seconds": None if age is None else round(age, 3),
+        "is_stale": stale,
+        "stale_reason": "；".join(reasons),
+        "formal_clearing_allowed": not stale,
+        "reading_id": row["id"],
+    }
+
+
 def init_db() -> None:
     with connect() as conn:
         conn.executescript(SCHEMA)
+        _ensure_columns(conn)
         seed_users(conn)
         seed_market(conn)
         seed_participants_and_units(conn)
         seed_bids(conn)
         seed_gate_rows(conn)
+        seed_stub_readings(conn)
         conn.commit()
 
 

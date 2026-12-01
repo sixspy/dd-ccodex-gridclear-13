@@ -1,0 +1,32 @@
+{
+  "fixture_name": "过期拓扑空桩仍出清成功",
+  "issue": "gridclear-13",
+  "description": "CIM 拓扑桥接空桩保留了旧拓扑读数（synced_at 超出 ttl），出清演算仍据此出正式结果，而结算价按新拓扑出。路径甲要求：空桩新鲜度校验与正式出清结果同事务，过期整笔回滚，正式结果表零增。",
+  "stub": {
+    "module": "cim_topology_bridge",
+    "topology_version": "topo-stale-202611300830",
+    "stub_status": "synced",
+    "synced_age_seconds": 5400,
+    "ttl_seconds": 900
+  },
+  "fresh": {
+    "module": "cim_topology_bridge",
+    "topology_version": "topo-fresh-202612010900",
+    "ttl_seconds": 900
+  },
+  "observed_before_fix": {
+    "formal_clearing_http_status": 200,
+    "formal_clearing_rows": 1,
+    "board_topology_fresh": null,
+    "settlement_price_source": "新拓扑"
+  },
+  "expected_after_fix": {
+    "formal_clearing_http_status": 409,
+    "formal_clearing_rows": 0,
+    "formal_snapshot_rows": 0,
+    "formal_settlement_rows": 0,
+    "audit_action": "出清失败：拓扑空桩过期",
+    "board_topology_fresh": false,
+    "board_formal_clearing_allowed": false
+  }
+}

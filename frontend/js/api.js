@@ -50,6 +50,9 @@ export function createApi(tokenRef) {
       request(`/api/congestion/${pid}/lock`, { method: "POST", body: { remark } }),
     imbalance: () => request("/api/imbalance/list"),
     audits: () => request("/api/audit/logs"),
+    topologyStatus: () => request("/api/stubs/cim_topology_bridge/status"),
+    refreshTopology: (body) =>
+      request("/api/stubs/cim_topology_bridge/refresh", { method: "POST", body }),
     runs: () => request("/api/clearings/runs"),
   };
 }

@@ -1,7 +1,12 @@
 export const bidCurvesView = `
 <section class="view bid-curves" v-if="tab===1">
-  <header class="view-head"><h2>申报曲线</h2><p class="muted">机组分段报价与量价叠加</p></header>
+  <header class="view-head"><h2>申报曲线</h2><p class="muted">机组分段报价与量价叠加；演算输入固定为当前 CIM 拓扑空桩版本</p></header>
   <select v-model.number="selectedPeriod" @change="loadBids"><option v-for="p in periods" :key="p.id" :value="p.id">{{p.period_code}}</option></select>
+  <div class="topo-banner" v-if="topology">
+    <strong>演算输入戳</strong>
+    <span>CIM 拓扑空桩 <code>{{ topology.topology_version || '缺失' }}</code> · 同步于 {{ topology.synced_at || '—' }}</span>
+    <span class="pill" :class="topology.is_stale ? 'locked' : 'formal'">{{ topology.is_stale ? '过期：正式出清被拦' : '新鲜' }}</span>
+  </div>
   <div class="bid-grid">
     <article v-for="g in bidGroups" :key="g.unit" class="bid-card">
       <h3>{{ g.unit }} <span class="fuel">{{ g.fuel }}</span></h3>

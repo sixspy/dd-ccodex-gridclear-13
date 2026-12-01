@@ -23,6 +23,10 @@ H3_CHOICES = {
         "未关闸禁跑正式出清",
         "只算试算出清不落正式快照",
     ),
+    "topology_path": (
+        "过期空桩整笔拒写正式出清",
+        "影子演算草稿待空桩刷新后原子升正",
+    ),
 }
 
 TABLES = [
@@ -35,6 +39,7 @@ TABLES = [
     "clearing_runs",
     "clearing_snapshots",
     "settlement_entries",
+    "stub_readings",
     "congestion_locks",
     "imbalance_assessments",
     "audit_logs",
@@ -43,6 +48,9 @@ TABLES = [
 ]
 
 STUB_MODULES = ["scada_meter_bridge", "cim_topology_bridge"]
+TOPOLOGY_STUB_MODULE = "cim_topology_bridge"
+# gridclear-13 落库口径择甲：过期空桩整笔拒写正式出清，不设影子演算草稿双轨。
+TOPOLOGY_STUB_WRITE_PATH = "甲"
 
 ROLES = {
     "dispatcher": "出清调度",

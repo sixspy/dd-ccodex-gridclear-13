@@ -594,3 +594,70 @@ select {
 .compact th {
   padding: 0.4rem 0.5rem;
 }
+/* gridclear-13 空桩与出清演算 */
+.topo-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  padding: 0.7rem 0.9rem;
+  margin-bottom: 1.1rem;
+  border-radius: 10px;
+  border: 1px solid var(--danger);
+  background: rgba(255, 107, 107, 0.08);
+  font-size: 0.86rem;
+}
+
+.topo-banner strong {
+  color: var(--danger);
+  letter-spacing: 0.04em;
+}
+
+.topo-banner.ok {
+  border-color: var(--accent-dim);
+  background: rgba(45, 255, 176, 0.06);
+}
+
+.topo-banner.ok strong {
+  color: var(--accent);
+}
+
+.topo-banner code {
+  color: var(--accent);
+}
+
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  border-color: var(--border);
+}
+
+.btn:disabled:hover {
+  border-color: var(--border);
+}
+
+.stub-meta {
+  display: grid;
+  grid-template-columns: 6rem 1fr;
+  gap: 0.4rem 0.75rem;
+  margin: 0.75rem 0;
+  font-size: 0.85rem;
+}
+
+.stub-meta dt {
+  color: var(--text-muted);
+}
+
+.stub-meta dd {
+  margin: 0;
+}
+
+.audit-feed li.audit-fail {
+  border-left: 3px solid var(--danger);
+  padding-left: 0.7rem;
+  color: var(--danger);
+}
+
+.audit-feed li.audit-fail code {
+  color: var(--warn);
+}

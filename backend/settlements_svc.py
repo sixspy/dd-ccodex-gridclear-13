@@ -38,10 +38,15 @@ def ledger(authorization: AuthHeader):
     require_user(authorization)
     with connect() as conn:
         rows = conn.execute(
-            """SELECT se.*, dp.period_code, md.trade_date
+            """SELECT se.*, dp.period_code, md.trade_date,
+                      cs.run_id AS snapshot_run_id,
+                      cr.topology_version AS snapshot_topology_version,
+                      cr.topology_synced_at AS snapshot_topology_synced_at
                FROM settlement_entries se
                JOIN delivery_periods dp ON dp.id=se.period_id
                JOIN market_days md ON md.id=dp.market_day_id
+               LEFT JOIN clearing_snapshots cs ON cs.id=se.snapshot_id
+               LEFT JOIN clearing_runs cr ON cr.id=cs.run_id
                ORDER BY se.id DESC LIMIT 200"""
         ).fetchall()
     return {"items": [dict(r) for r in rows]}
